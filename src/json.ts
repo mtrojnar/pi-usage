@@ -5,9 +5,12 @@ export function jsonObject(value: unknown): Record<string, unknown> | undefined 
 		: undefined;
 }
 
-/** Accept finite numbers and numeric strings, but never coerce null or booleans. */
+/** Accept finite numbers and strict decimal strings, but never coerce null, booleans, hex, or exponent forms. */
 export function jsonNumber(value: unknown): number | undefined {
-	if (typeof value !== "number" && (typeof value !== "string" || value.trim() === "")) return undefined;
-	const number = Number(value);
+	if (typeof value === "number") return Number.isFinite(value) ? value : undefined;
+	if (typeof value !== "string") return undefined;
+	const trimmed = value.trim();
+	if (!/^-?(?:0|[1-9]\d*)(?:\.\d+)?$/.test(trimmed)) return undefined;
+	const number = Number(trimmed);
 	return Number.isFinite(number) ? number : undefined;
 }

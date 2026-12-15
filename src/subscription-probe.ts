@@ -36,10 +36,14 @@ import {
 // ───────── Types ─────────
 
 export interface SubscriptionUsageApiConfig {
-	/** Dedicated quota endpoint (GET, Bearer auth), tried before model probing. */
+	/** Dedicated quota endpoint (GET), tried before model probing. */
 	url: string;
 	/** Maps the endpoint's payload to generic quota windows; undefined = unusable payload. */
 	parse: (payload: unknown) => UsageApiWindows | undefined;
+	/** Optional plan/tier label extracted from the same payload. */
+	plan?: (payload: unknown) => string | undefined;
+	/** Authorization format for this endpoint; defaults to Bearer. */
+	authHeader?: "bearer" | "raw";
 }
 
 export interface SubscriptionProviderConfig {
@@ -222,6 +226,7 @@ export function parseSubscriptionUsageHeaders(
 			checkedModels: previous?.checkedModels,
 			totalModels: previous?.totalModels,
 			quotaSource: hasQuotaHeaders ? "response headers" : previous?.quotaSource,
+			plan: previous?.plan,
 			rolling: rolling.window ?? previous?.rolling,
 			weekly: weekly.window ?? previous?.weekly,
 			monthly: monthly.window ?? previous?.monthly,
@@ -257,7 +262,9 @@ export async function checkSubscriptionUsageApi(
 	try {
 		const response = await fetchSameOriginWithTimeout(config.usageApi.url, auth.baseUrl, {
 			headers: mergeRequestHeaders({
-				...(auth.apiKey && { Authorization: `Bearer ${auth.apiKey}` }),
+				...(auth.apiKey && {
+					Authorization: config.usageApi.authHeader === "raw" ? auth.apiKey : `Bearer ${auth.apiKey}`,
+				}),
 				"Accept": "application/json",
 				"User-Agent": piUsageUserAgent(),
 			}, auth.headers),
@@ -266,14 +273,19 @@ export async function checkSubscriptionUsageApi(
 		if (!response.ok) {
 			return { success: false, error: `${config.label} usage API: ${await readErrorDetail(response, signal)}` };
 		}
+		if (!response.body) {
+			return { success: false, error: `${config.label} usage API: empty response` };
+		}
 
-		const windows = config.usageApi.parse(await readResponseJson(response, signal));
+		const payload = await readResponseJson(response, signal);
+		const windows = config.usageApi.parse(payload);
 		if (!windows) {
 			return { success: false, error: `${config.label} usage API: no usage windows` };
 		}
 
 		const exhausted = [windows.rolling, windows.weekly, windows.monthly]
 			.some((window) => (window?.usedPercent ?? 0) >= 100 || (window?.remainingPercent ?? 100) <= 0);
+		const plan = config.usageApi.plan?.(payload);
 		return {
 			success: true,
 			usage: {
@@ -283,6 +295,7 @@ export async function checkSubscriptionUsageApi(
 				available: !exhausted,
 				status: exhausted ? "rate_limited" : "available",
 				quotaSource: "usage api",
+				...(plan !== undefined && { plan }),
 				rolling: windows.rolling,
 				weekly: windows.weekly,
 				monthly: windows.monthly,

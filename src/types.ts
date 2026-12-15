@@ -173,6 +173,7 @@ export interface SubscriptionUsage {
 	status: GoModelStatus;
 	workingModel?: string;
 	rateLimitedModel?: string;
+	plan?: string;
 	checkedModels?: number;
 	totalModels?: number;
 	quotaSource?: string;
@@ -222,9 +223,86 @@ export interface OpenRouterUsage {
 	error?: string;
 }
 
+/** One currency balance parsed from DeepSeek's read-only balance endpoint. */
+export interface DeepSeekBalance {
+	amount: number;
+	currency: string;
+	granted?: number;
+	toppedUp?: number;
+	/** Provider-side availability flag; false means the balance is too low for API calls. */
+	available: boolean;
+}
+
+/** Cached DeepSeek balance accounting. */
+export interface DeepSeekUsage {
+	amount?: number;
+	currency?: string;
+	granted?: number;
+	toppedUp?: number;
+	available?: boolean;
+	error?: string;
+}
+
+/** Parsed Moonshot/Kimi Open Platform account balance. */
+export interface MoonshotBalance {
+	availableBalance: number;
+	voucherBalance?: number;
+	cashBalance?: number;
+	available: boolean;
+}
+
+/** Cached Moonshot balance accounting for one regional provider. */
+export interface MoonshotUsage {
+	provider: string;
+	label: string;
+	shortLabel: string;
+	currency: string;
+	availableBalance?: number;
+	voucherBalance?: number;
+	cashBalance?: number;
+	available?: boolean;
+	error?: string;
+}
+
+/** Parsed MiniMax pay-as-you-go wallet balance. */
+export interface MinimaxBalance {
+	availableBalance: number;
+	cashBalance?: number;
+	voucherBalance?: number;
+	creditBalance?: number;
+	owedAmount?: number;
+	available: boolean;
+}
+
+/** MiniMax M Plan / Token Plan quota usage. */
+export interface MinimaxTokenPlanUsage extends SubscriptionUsage {
+	kind: "token-plan";
+}
+
+/** MiniMax pay-as-you-go balance accounting for one regional provider. */
+export interface MinimaxAccountUsage {
+	kind: "account-balance";
+	provider: string;
+	label: string;
+	shortLabel: string;
+	currency: string;
+	availableBalance?: number;
+	cashBalance?: number;
+	voucherBalance?: number;
+	creditBalance?: number;
+	owedAmount?: number;
+	available?: boolean;
+	error?: string;
+}
+
+export type MinimaxUsage = MinimaxTokenPlanUsage | MinimaxAccountUsage;
+
 /** Cached usage of every provider, as consumed by the report/widget/footer renderers. */
 export interface UsageSnapshot {
 	openrouter?: OpenRouterUsage;
+	deepseek?: DeepSeekUsage;
+	moonshots?: MoonshotUsage[];
+	minimax?: MinimaxUsage[];
 	codex?: CodexUsage;
 	anthropic?: AnthropicUsage;
 	copilot?: CopilotUsage;

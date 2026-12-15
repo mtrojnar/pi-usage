@@ -1,5 +1,20 @@
 # Changelog
 
+## [Unreleased]
+
+### Added
+
+- DeepSeek read-only account balance accounting.
+- Moonshot/Kimi Open Platform balance accounting for `moonshotai` and `moonshotai-cn`.
+- Z.AI and Z.AI Coding CN dedicated quota windows and plan tier, with fallback model probing.
+- Qwen Token Plan international, CN, and individual provider coverage.
+- MiniMax M Plan/Token Plan quota windows and pay-as-you-go balance accounting for `minimax` and `minimax-cn`.
+
+### Fixed
+
+- Sanitized provider-supplied display text and rejected non-decimal numeric strings.
+- Skipped MiniMax paid probe fallback on explicit authentication/permission errors.
+
 ## [0.2.1] - 2026-11-09
 
 ### Fixed

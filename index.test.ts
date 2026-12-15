@@ -14,6 +14,7 @@ import {
 	formatResetTime,
 	progressBar,
 	quotaWindowIsExpired,
+	sanitizeDisplayText,
 	statusIcon,
 	truncate,
 	usageColor,
@@ -54,6 +55,7 @@ import {
 	cancelResponseBody,
 	fetchSameOrigin,
 	isSameHttpOrigin,
+	readErrorDetail,
 	readResponseText,
 } from "./src/http.ts";
 import { mergeConcurrentFields, runIsolatedTask } from "./src/concurrent.ts";
@@ -247,7 +249,8 @@ describe("usage refresh orchestration", () => {
 			} as any as UsageContext;
 
 			const refresh = commandHandler("", ctx);
-			for (let i = 0; i < 20; i += 1) await Promise.resolve();
+			// Allow the dedicated quota endpoint attempt and fallback probe to settle.
+			for (let i = 0; i < 50; i += 1) await Promise.resolve();
 
 			const partialWidget = widgets.at(-1)?.join("\n") ?? "";
 			assert.match(partialWidget, /Z\.AI/);
@@ -474,6 +477,15 @@ describe("truncate", () => {
 
 	it("handles exact length", () => {
 		assert.equal(truncate("hello", 5), "hello");
+	});
+
+	it("sanitizes terminal control text before display", async () => {
+		const cleaned = sanitizeDisplayText("safe\u001b[31m\nnext\u0007", 120);
+		assert.doesNotMatch(cleaned, /[\u0000-\u001f\u007f-\u009f]/);
+		assert.match(cleaned, /^safe/);
+		assert.equal(sanitizeDisplayText("x".repeat(20), 10), "xxxxxxxxxx…");
+		const detail = await readErrorDetail(new Response("oops\u001b[31m\nnext"));
+		assert.doesNotMatch(detail, /[\u0000-\u001f\u007f-\u009f]/);
 	});
 });
 

@@ -1,6 +1,6 @@
 import * as os from "node:os";
 import { CHECK_TIMEOUT_MS, MAX_BODY_BYTES } from "./config.ts";
-import { truncate } from "./format.ts";
+import { sanitizeDisplayText } from "./format.ts";
 import { jsonObject } from "./json.ts";
 
 // ───────── HTTP Helpers ─────────
@@ -171,7 +171,8 @@ export async function readErrorMessage(response: Response, fallback: string, sig
 		const body = await readResponseText(response, signal);
 		const parsed = jsonObject(JSON.parse(body));
 		const messages = [jsonObject(parsed?.error)?.message, parsed?.message, parsed?.detail];
-		return messages.find((value): value is string => typeof value === "string" && value.length > 0) ?? fallback;
+		const message = messages.find((value): value is string => typeof value === "string" && value.length > 0);
+		return message !== undefined ? sanitizeDisplayText(message, 160) || fallback : fallback;
 	} catch {
 		return fallback;
 	}
@@ -182,7 +183,7 @@ export async function readErrorDetail(response: Response, signal?: AbortSignal):
 	const fallback = `HTTP ${response.status}`;
 	try {
 		const body = await readResponseText(response, signal);
-		return truncate(body, 160) || fallback;
+		return sanitizeDisplayText(body, 160) || fallback;
 	} catch {
 		return fallback;
 	}

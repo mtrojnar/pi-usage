@@ -1,6 +1,6 @@
 # pi-usage
 
-Usage limit checker extension for [pi coding agent](https://github.com/earendil-works/pi) — shows **Codex**, **Anthropic Claude**, **GitHub Copilot**, **OpenCode Go/Zen**, **OpenRouter** accounting, and other compatible subscription limits at startup so you know your limits before you start coding. Persistent widget is opt-in.
+Usage limit checker extension for [pi coding agent](https://github.com/earendil-works/pi) — shows **Codex**, **Anthropic Claude**, **GitHub Copilot**, **OpenCode Go/Zen**, **OpenRouter**, **DeepSeek**, **Moonshot**, and **MiniMax** accounting, and other compatible subscription limits at startup so you know your limits before you start coding. Persistent widget is opt-in.
 
 ## Repository and Credits
 
@@ -60,11 +60,17 @@ When pi starts up, **pi-usage** automatically:
    - Error details if credits are exhausted
    - How many documented Go models were checked before a result was found
 
-5. **OpenCode Zen and compatible subscriptions** — Supports OpenCode Zen (`opencode`), Kimi Coding, Z.AI, Z.AI Coding CN, and Xiaomi Token Plan regions when their API keys are configured. Kimi Coding reads its dedicated usage endpoint first, showing **5-hour rolling and weekly quota windows** without making a model request. If that endpoint fails, it falls back to the shared lightweight probe engine used by the other compatible providers. It shows:
+5. **OpenCode Zen and compatible subscriptions** — Supports OpenCode Zen (`opencode`), Kimi Coding, Z.AI, Z.AI Coding CN, Xiaomi Token Plan regions, and Qwen Token Plan regional/individual providers when their API keys are configured. Kimi Coding reads its dedicated usage endpoint first, showing **5-hour rolling and weekly quota windows** without making a model request. Z.AI and Z.AI Coding CN read their quota monitor endpoint first, showing **5-hour and weekly token quota windows** plus the plan tier. If those endpoints fail, they fall back to the shared lightweight probe engine used by the other compatible providers. It shows:
    - Whether a provider's models are **available** or **rate limited**
    - Which low-cost model was checked
-   - Rolling, weekly, and monthly quota percentages if future/provider headers expose them
+   - Rolling, weekly, and monthly quota percentages from dedicated endpoints, future/provider headers, or plan tier details
    - Error details for quota/auth/model failures
+
+6. **DeepSeek** — Uses the effective `deepseek` credential resolved through pi to read account balance from `GET https://api.deepseek.com/user/balance` without making a paid model request. It shows the total balance, plus granted and topped-up amounts when a nonzero grant is reported, and warns when the account balance is too low for API calls.
+
+7. **Moonshot** — Uses the effective `moonshotai` or `moonshotai-cn` credential resolved through pi to read the Kimi Open Platform balance from `GET /v1/users/me/balance` without making a paid model request. It shows available balance, plus voucher and cash breakdown when useful, and warns when the available balance is too low for inference API calls.
+
+8. **MiniMax** — Supports `minimax` and `minimax-cn`. M Plan/Token Plan API keys read 5-hour rolling and weekly quota windows from the dedicated quota endpoint without a model request, falling back to the shared lightweight probe if needed. `sk-api-` pay-as-you-go keys read account balance from `GET /account/query_balance` without a model probe and show available balance plus cash, voucher, credit, or owed detail when useful.
 
 By default, results are displayed as a startup **Usage Limits** report with a help line showing how to enable the persistent widget. Only configured providers are shown; unconfigured ones are omitted. The footer status line stays updated with compact, color-coded usage/reset summaries (`17%/4.9h`, etc.) while labels remain dimmed. When the widget is enabled, results are displayed as a **widget above the editor** with progress bars and color-coded status instead.
 
@@ -201,8 +207,11 @@ Additional OpenAI/Anthropic-compatible subscription probes are enabled only when
 | Xiaomi Token Plan AMS | `xiaomi-token-plan-ams` | `XIAOMI_TOKEN_PLAN_AMS_API_KEY` |
 | Xiaomi Token Plan CN | `xiaomi-token-plan-cn` | `XIAOMI_TOKEN_PLAN_CN_API_KEY` |
 | Xiaomi Token Plan SGP | `xiaomi-token-plan-sgp` | `XIAOMI_TOKEN_PLAN_SGP_API_KEY` |
+| Qwen Token Plan | `qwen-token-plan` | `QWEN_TOKEN_PLAN_API_KEY` |
+| Qwen Token Plan CN | `qwen-token-plan-cn` | `QWEN_TOKEN_PLAN_CN_API_KEY` |
+| Qwen Token Plan Individual | `qwen-token-plan-individual` | `QWEN_TOKEN_PLAN_API_KEY` |
 
-Kimi Coding first calls `https://api.kimi.com/coding/v1/usages` with Bearer authentication to read quota windows without a model request or usage billing. If that endpoint fails, it falls back to a minimal 1-token model request, which may consume usage. Other compatible providers use minimal 1-token model requests. Checks are skipped on auto-refresh when recent passive provider/quota signals are available and cached quota windows have not expired; bare successful responses do not defer checks.
+Kimi Coding first calls `https://api.kimi.com/coding/v1/usages` with Bearer authentication to read quota windows without a model request or usage billing. Z.AI first calls `https://api.z.ai/api/monitor/usage/quota/limit` and Z.AI Coding CN calls `https://open.bigmodel.cn/api/monitor/usage/quota/limit` with the raw API key in `Authorization` (no `Bearer` prefix), reading 5-hour/weekly token quota windows and plan level without a model request. If those endpoints fail, the provider falls back to a minimal 1-token model request, which may consume usage. Other compatible providers, including Qwen Token Plan, use minimal 1-token model requests. Checks are skipped on auto-refresh when recent passive provider/quota signals are available and cached quota windows have not expired; bare successful responses do not defer checks.
 
 ### OpenRouter
 
@@ -222,6 +231,32 @@ OpenRouter fields are daily spend, key-budget used/limit (with a countdown when 
 The widget/report labels these as `today`, `key`, and `credit`; only a key budget with both used and limit values gets a progress bar. Budget usage comes from `limit - limit_remaining`, respecting OpenRouter's reset period and BYOK limit setting. Daily spend is OpenRouter credit usage, excluding external BYOK spend. Known daily/weekly/monthly resets use OpenRouter's documented midnight UTC boundaries (weeks start Monday); unknown reset types have no countdown. Expired daily/budget values display `--` until refreshed and trigger the usual debounced provider-only refresh when proactive checks are enabled.
 
 Account credits are shared across keys and are distinct from the key budget. Accounting success does not assert model availability. Checks run at startup, periodically, and on `/usage`; ordinary model responses do not defer accounting refreshes. Credentials remain origin-bound, and redirects are rejected just as for other providers.
+
+### DeepSeek
+
+No extra setup is needed when pi has DeepSeek configured (`deepseek`, including `DEEPSEEK_API_KEY`). pi-usage reuses the session registry's effective credential and calls the read-only balance endpoint—never a paid model probe:
+
+- `GET https://api.deepseek.com/user/balance`: account balance and availability flag. When multiple currencies are returned, CNY is preferred, otherwise the largest balance is shown. Reported numeric strings are parsed without coercion of malformed values.
+
+The widget/report shows `DeepSeek` with `balance`, and `grant` / `top-up` detail when a nonzero grant is present. The compact footer shows `DeepSeek:¥40.41` (or `$`/currency-prefixed amounts). Accounts with `is_available: false` are marked as balance too low. Balance checks are accounting only and do not defer periodic refreshes; credentials remain origin-bound and redirects are rejected.
+
+### Moonshot
+
+No extra setup is needed when pi has Moonshot configured (`moonshotai` or `moonshotai-cn`, including `MOONSHOT_API_KEY`). `platform.kimi.ai` and `platform.kimi.com` keys are independent, so pi-usage uses the matching regional endpoint and currency:
+
+- `GET https://api.moonshot.ai/v1/users/me/balance` (USD)
+- `GET https://api.moonshot.cn/v1/users/me/balance` (CNY)
+
+The widget/report shows `Moonshot AI` / `Moonshot AI CN` with `balance`, plus `voucher` and `cash` detail when a voucher balance exists or cash is negative. The compact footer shows `Moonshot:$49.59` or `Moonshot CN:¥40.41`. Accounts with available balance at or below zero are marked as balance too low. Balance checks are read-only accounting and do not defer periodic refreshes; credentials remain origin-bound and redirects are rejected.
+
+### MiniMax
+
+No extra setup is needed when pi has MiniMax configured (`minimax` with `MINIMAX_API_KEY`, or `minimax-cn` with `MINIMAX_CN_API_KEY`). pi-usage selects the read-only endpoint from the credential type, without probing both endpoints:
+
+- Regular plan keys (`Authorization: Bearer`): `GET /v1/token_plan/remains` on `https://api.minimax.io` or the China origin (`https://api.minimaxi.com` / `https://api.minimax.cn`). Parses 5-hour rolling and weekly quota windows (including percentage-only payloads), selects the `general` text/coding quota row, and handles active, exhausted, and unlimited windows. If the quota endpoint fails, it falls back to a minimal 1-token Anthropic Messages probe, which may consume usage.
+- Pay-as-you-go `sk-api-` keys: `GET /account/query_balance` with Bearer auth. Read-only accounting shows available balance and reports cash, voucher, credit, or owed detail when applicable; it never falls back to a paid model probe.
+
+Business errors returned inside HTTP 200 (`base_resp.status_code`) are surfaced as errors. Credentials remain origin-bound and redirects are rejected; custom cross-origin gateways do not receive MiniMax credentials.
 
 ## Usage
 
@@ -374,7 +409,7 @@ OpenCode Zen and the additional compatible providers share a generic probe engin
 - Resolves authentication for each model probe through pi's `getApiKeyAndHeaders(model)` API, so model-specific headers and routing overrides are preserved even when catalog models have no `headers` field. These headers are not copied to provider-wide quota endpoints.
 - Supports OpenAI Chat Completions, OpenAI Responses, and Anthropic Messages compatible endpoints.
 - Prefers the model you currently have selected in pi when it belongs to the provider being checked, so reported limits match that model; otherwise it starts from the cheapest known model.
-- Tries a dedicated quota endpoint first when configured (currently Kimi Coding's `/coding/v1/usages`), without making a model request. Kimi's top-level usage maps to the weekly window; additional windows are classified by duration (up to 1 day: rolling, up to 8 days: weekly, longer: monthly).
+- Tries a dedicated quota endpoint first when configured, without making a model request. Kimi Coding's `/coding/v1/usages` maps its top-level usage to the weekly window and classifies additional windows by duration (up to 1 day: rolling, up to 8 days: weekly, longer: monthly). Z.AI/BigModel's `/api/monitor/usage/quota/limit` maps reset-sorted `TOKENS_LIMIT` entries to rolling (5-hour) and weekly windows and preserves `data.level` as the plan tier.
 - Otherwise, or when the usage endpoint fails, sends a minimal 1-token request, stops on the first working model, and only tries another model when the error clearly says the model is unavailable.
 - Keeps credentials bound to their resolved origin: a custom-provider key is never sent to an official quota endpoint on another origin. Both usage checks and fallback probes reject redirects.
 - Reports both the usage-endpoint and fallback-probe errors when both fail.
@@ -408,12 +443,18 @@ Widget display uses pi-style extension config files:
 | `COPILOT_GITHUB_TOKEN` | unset | GitHub Copilot API token resolved through pi for Copilot checks |
 | `OPENCODE_API_KEY` | unset | OpenCode API key used for OpenCode Go and OpenCode Zen model availability probes |
 | `OPENROUTER_API_KEY` | unset | OpenRouter key resolved through pi for read-only accounting checks |
+| `DEEPSEEK_API_KEY` | unset | DeepSeek API key resolved through pi for read-only balance accounting |
 | `KIMI_API_KEY` | unset | Kimi Coding API key for the dedicated usage endpoint and fallback model probing |
-| `ZAI_API_KEY` | unset | Z.AI API key for compatible subscription probing |
-| `ZAI_CODING_CN_API_KEY` | unset | Z.AI Coding CN API key for compatible subscription probing |
+| `ZAI_API_KEY` | unset | Z.AI API key for the dedicated quota endpoint and fallback probing |
+| `ZAI_CODING_CN_API_KEY` | unset | Z.AI Coding CN API key for the dedicated quota endpoint and fallback probing |
+| `MOONSHOT_API_KEY` | unset | Moonshot/Kimi Open Platform API key for read-only balance accounting |
+| `MINIMAX_API_KEY` | unset | MiniMax international API key for M Plan/Token Plan quota or pay-as-you-go balance |
+| `MINIMAX_CN_API_KEY` | unset | MiniMax China API key for M Plan/Token Plan quota or pay-as-you-go balance |
 | `XIAOMI_TOKEN_PLAN_AMS_API_KEY` | unset | Xiaomi Token Plan AMS API key for compatible subscription probing |
 | `XIAOMI_TOKEN_PLAN_CN_API_KEY` | unset | Xiaomi Token Plan CN API key for compatible subscription probing |
 | `XIAOMI_TOKEN_PLAN_SGP_API_KEY` | unset | Xiaomi Token Plan SGP API key for compatible subscription probing |
+| `QWEN_TOKEN_PLAN_API_KEY` | unset | Qwen Token Plan international/individual API key |
+| `QWEN_TOKEN_PLAN_CN_API_KEY` | unset | Qwen Token Plan CN API key |
 | `OPENCODE_GO_WORKSPACE_ID` | unset | Workspace id from the OpenCode Go dashboard URL |
 | `OPENCODE_GO_AUTH_COOKIE` | unset | Browser `auth` cookie value for `opencode.ai`, used for dashboard quota scraping |
 | `OPENCODE_GO_QUOTA_CONFIG` | unset | Optional explicit path to an `opencode-go.json` quota config file |

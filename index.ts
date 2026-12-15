@@ -2,7 +2,7 @@
  * pi-usage — Usage limit checker for pi coding agent
  *
  * Checks Codex, Anthropic, GitHub Copilot, OpenCode Go/Zen,
- * compatible subscription usage limits, and OpenRouter spending at startup.
+ * compatible subscription usage limits, OpenRouter spending, and balance accounting at startup.
  * Displays a startup report by default; persistent widget is opt-in.
  *
  * Also provides `/usage` command to refresh on demand.
@@ -15,10 +15,13 @@
  *                 OPENCODE_GO_WORKSPACE_ID + OPENCODE_GO_AUTH_COOKIE for quota
  *   OpenCode Zen / compatible providers: Uses API keys from auth.json/env
  *   OpenRouter:   Uses resolved pi auth for daily spend, key budgets, and account credits
+ *   DeepSeek:     Uses resolved pi auth for read-only account balance accounting
+ *   Moonshot:     Uses resolved pi auth for read-only Moonshot/Kimi balance accounting
+ *   MiniMax:      Uses resolved pi auth for M Plan/Token Plan quota or PAYG balance
  */
 
 import type { ExtensionAPI } from "@earendil-works/pi-coding-agent";
-import type { AnthropicUsage, CodexUsage, CopilotUsage, OpenCodeGoUsage, OpenRouterUsage, RefreshTrigger, SubscriptionUsage, UsageContext, UsageSnapshot } from "./src/types.ts";
+import type { AnthropicUsage, CodexUsage, CopilotUsage, DeepSeekUsage, MinimaxUsage, MoonshotUsage, OpenCodeGoUsage, OpenRouterUsage, RefreshTrigger, SubscriptionUsage, UsageContext, UsageSnapshot } from "./src/types.ts";
 import {
 	ANTHROPIC_PROVIDER,
 	AUTO_REFRESH_MINUTES,
@@ -38,6 +41,9 @@ import {
 	readUsageWidgetSetting,
 } from "./src/config.ts";
 import { checkOpenRouterUsage, getOpenRouterAuth, OPENROUTER_PROVIDER } from "./src/openrouter.ts";
+import { checkDeepSeekUsage, getDeepSeekAuth, DEEPSEEK_PROVIDER } from "./src/deepseek.ts";
+import { checkMoonshotUsage, getMoonshotAuth, MOONSHOT_PROVIDERS } from "./src/moonshot.ts";
+import { checkMinimaxUsage, getMinimaxAuth, MINIMAX_PROVIDERS } from "./src/minimax.ts";
 import { hasHeaderPrefix } from "./src/headers.ts";
 import { quotaWindowIsExpired } from "./src/format.ts";
 import { unrefTimer } from "./src/http.ts";
@@ -171,7 +177,7 @@ const COPILOT_REFRESH_FIELDS = [
 ] as const satisfies readonly (keyof CopilotUsage)[];
 
 const SUBSCRIPTION_REFRESH_FIELDS = [
-	"rolling", "weekly", "monthly", "quotaSource", "checkedModels", "totalModels",
+	"plan", "rolling", "weekly", "monthly", "quotaSource", "checkedModels", "totalModels",
 ] as const satisfies readonly (keyof SubscriptionUsage)[];
 
 const GO_REFRESH_FIELDS = [
@@ -206,6 +212,9 @@ export default function (pi: ExtensionAPI) {
 	let copilotUsage: CopilotUsage | undefined;
 	let goUsage: OpenCodeGoUsage | undefined;
 	let openrouterUsage: OpenRouterUsage | undefined;
+	let deepseekUsage: DeepSeekUsage | undefined;
+	const moonshotUsages = new Map<string, MoonshotUsage>();
+	const minimaxUsages = new Map<string, MinimaxUsage>();
 	const subscriptionUsages = new Map<string, SubscriptionUsage>();
 
 	// Refresh bookkeeping.
@@ -259,6 +268,9 @@ export default function (pi: ExtensionAPI) {
 		for (const usage of subscriptionUsageList()) {
 			if (subscriptionHasExpiredWindows(usage)) providers.add(usage.provider);
 		}
+		for (const usage of minimaxUsageList()) {
+			if (usage.kind === "token-plan" && subscriptionHasExpiredWindows(usage)) providers.add(usage.provider);
+		}
 		for (const provider of providers) {
 			const at = expiredRefreshAt.get(provider);
 			if (at !== undefined && now - at < EXPIRED_REFRESH_DEBOUNCE_MS) providers.delete(provider);
@@ -278,10 +290,25 @@ export default function (pi: ExtensionAPI) {
 			.filter((usage): usage is SubscriptionUsage => usage !== undefined);
 	}
 
+	function moonshotUsageList(): MoonshotUsage[] {
+		return MOONSHOT_PROVIDERS
+			.map((config) => moonshotUsages.get(config.provider))
+			.filter((usage): usage is MoonshotUsage => usage !== undefined);
+	}
+
+	function minimaxUsageList(): MinimaxUsage[] {
+		return MINIMAX_PROVIDERS
+			.map((config) => minimaxUsages.get(config.provider))
+			.filter((usage): usage is MinimaxUsage => usage !== undefined);
+	}
+
 	function currentSnapshot(): UsageSnapshot {
 		return {
 			codex: codexUsage,
 			openrouter: openrouterUsage,
+			deepseek: deepseekUsage,
+			moonshots: moonshotUsageList(),
+			minimax: minimaxUsageList(),
 			anthropic: anthropicUsage,
 			copilot: copilotUsage,
 			go: goUsage,
@@ -534,6 +561,20 @@ export default function (pi: ExtensionAPI) {
 				() => { openrouterUsage = undefined; },
 			);
 
+			runCheck<DeepSeekUsage>(
+				DEEPSEEK_PROVIDER,
+				async (providerSignal) => {
+					const auth = await getDeepSeekAuth(ctx);
+					return auth && !providerSignal.aborted ? checkDeepSeekUsage(auth, providerSignal) : undefined;
+				},
+				() => deepseekUsage,
+				[],
+				(result) => { deepseekUsage = result; },
+				(result) => !result.error,
+				undefined,
+				() => { deepseekUsage = undefined; },
+			);
+
 			// Check other OpenAI/Anthropic-compatible subscription providers.
 			for (const providerConfig of SUBSCRIPTION_PROVIDERS) {
 				if (trigger === "auto"
@@ -559,6 +600,48 @@ export default function (pi: ExtensionAPI) {
 					probeRefreshIsAuthoritative,
 					undefined,
 					() => { subscriptionUsages.delete(providerConfig.provider); },
+				);
+			}
+
+			for (const moonshotConfig of MOONSHOT_PROVIDERS) {
+				runCheck<MoonshotUsage>(
+					moonshotConfig.provider,
+					async (providerSignal) => {
+						const auth = await getMoonshotAuth(ctx, moonshotConfig);
+						return auth && !providerSignal.aborted ? checkMoonshotUsage(moonshotConfig, auth, providerSignal) : undefined;
+					},
+					() => moonshotUsages.get(moonshotConfig.provider),
+					[],
+					(result) => { moonshotUsages.set(moonshotConfig.provider, result); },
+					(result) => !result.error,
+					undefined,
+					() => { moonshotUsages.delete(moonshotConfig.provider); },
+				);
+			}
+
+			for (const minimaxConfig of MINIMAX_PROVIDERS) {
+				runCheck<MinimaxUsage>(
+					minimaxConfig.provider,
+					async (providerSignal) => {
+						const auth = await getMinimaxAuth(ctx, minimaxConfig);
+						return auth && !providerSignal.aborted
+							? checkMinimaxUsage(minimaxConfig, auth, providerSignal, {
+								ctx,
+								preferredModel: preferredFor(minimaxConfig.provider),
+							})
+							: undefined;
+					},
+					() => minimaxUsages.get(minimaxConfig.provider),
+					[],
+					(result) => {
+						minimaxUsages.set(
+							minimaxConfig.provider,
+							result.kind === "token-plan" ? normalizeSubscriptionResetTimes(result) : result,
+						);
+					},
+					(result) => result.kind === "token-plan" ? result.status !== "error" : !result.error,
+					undefined,
+					() => { minimaxUsages.delete(minimaxConfig.provider); },
 				);
 			}
 
@@ -757,7 +840,7 @@ export default function (pi: ExtensionAPI) {
 
 	// ── /usage command ──
 	pi.registerCommand("usage", {
-		description: "Refresh usage limits for Codex, Anthropic, Copilot, OpenCode, and compatible providers, plus OpenRouter spend, budgets, and credits",
+		description: "Refresh usage limits for Codex, Anthropic, Copilot, OpenCode, and compatible providers, plus balance accounting and MiniMax quota",
 		handler: async (_args, ctx) => {
 			await refreshUsage(ctx, "manual");
 		},

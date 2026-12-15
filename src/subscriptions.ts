@@ -2,6 +2,7 @@ import type { SubscriptionProbeModel } from "./types.ts";
 import type { SubscriptionProviderConfig } from "./subscription-probe.ts";
 import { KIMI_CODING_USAGE_URL } from "./config.ts";
 import { parseKimiUsagePayload } from "./kimi.ts";
+import { BIGMODEL_QUOTA_URL, parseZaiPlan, parseZaiUsagePayload, ZAI_QUOTA_URL } from "./zai.ts";
 
 function model(
 	id: string,
@@ -49,6 +50,12 @@ export const SUBSCRIPTION_PROVIDERS: SubscriptionProviderConfig[] = [
 		supportedApis: ["openai-completions"],
 		preferredModelIds: ["glm-4.5-air", "glm-5-turbo", "glm-5.1"],
 		quotaHeaderPrefixes: ["zai"],
+		usageApi: {
+			url: ZAI_QUOTA_URL,
+			parse: parseZaiUsagePayload,
+			plan: parseZaiPlan,
+			authHeader: "raw",
+		},
 	},
 	{
 		provider: "zai-coding-cn",
@@ -58,6 +65,12 @@ export const SUBSCRIPTION_PROVIDERS: SubscriptionProviderConfig[] = [
 		supportedApis: ["openai-completions"],
 		preferredModelIds: ["glm-4.5-air", "glm-5-turbo", "glm-5.1"],
 		quotaHeaderPrefixes: ["zai-coding-cn", "zai"],
+		usageApi: {
+			url: BIGMODEL_QUOTA_URL,
+			parse: parseZaiUsagePayload,
+			plan: parseZaiPlan,
+			authHeader: "raw",
+		},
 	},
 	{
 		provider: "xiaomi-token-plan-ams",
@@ -85,6 +98,33 @@ export const SUBSCRIPTION_PROVIDERS: SubscriptionProviderConfig[] = [
 		supportedApis: ["openai-completions"],
 		preferredModelIds: ["mimo-v2-omni", "mimo-v2.5", "mimo-v2-pro"],
 		quotaHeaderPrefixes: ["xiaomi-token-plan-sgp", "xiaomi"],
+	},
+	{
+		provider: "qwen-token-plan",
+		label: "Qwen Token Plan",
+		shortLabel: "Qwen",
+		envKeys: ["QWEN_TOKEN_PLAN_API_KEY"],
+		supportedApis: ["openai-completions"],
+		preferredModelIds: ["qwen3.6-flash", "qwen3.8-flash", "qwen3.6-plus", "qwen3.7-plus", "qwen3.7-max", "qwen3.8-max"],
+		quotaHeaderPrefixes: ["qwen-token-plan", "qwen"],
+	},
+	{
+		provider: "qwen-token-plan-cn",
+		label: "Qwen Token Plan CN",
+		shortLabel: "Qwen CN",
+		envKeys: ["QWEN_TOKEN_PLAN_CN_API_KEY"],
+		supportedApis: ["openai-completions"],
+		preferredModelIds: ["qwen3.6-flash", "qwen3.8-flash", "qwen3.6-plus", "qwen3.7-plus", "qwen3.7-max", "qwen3.8-max"],
+		quotaHeaderPrefixes: ["qwen-token-plan-cn", "qwen-token-plan", "qwen"],
+	},
+	{
+		provider: "qwen-token-plan-individual",
+		label: "Qwen Token Plan Individual",
+		shortLabel: "Qwen Ind",
+		envKeys: ["QWEN_TOKEN_PLAN_API_KEY"],
+		supportedApis: ["openai-completions"],
+		preferredModelIds: ["qwen3.6-flash", "qwen3.8-flash", "qwen3.6-plus", "qwen3.7-plus", "qwen3.7-max", "qwen3.8-max"],
+		quotaHeaderPrefixes: ["qwen-token-plan-individual", "qwen-token-plan", "qwen"],
 	},
 ];
 

@@ -7,6 +7,18 @@ export function truncate(text: string, maxLen: number): string {
 	return text.length <= maxLen ? text : text.slice(0, maxLen) + "…";
 }
 
+/**
+ * Make provider-supplied text safe for terminal display: remove control/bidi
+ * characters and ANSI escape introducers, collapse whitespace, and bound length.
+ */
+export function sanitizeDisplayText(value: string, maxLen = 120): string {
+	const cleaned = value
+		.replace(/[\u0000-\u001f\u007f-\u009f\u202a-\u202e\u2066-\u2069]/g, " ")
+		.replace(/\s+/g, " ")
+		.trim();
+	return truncate(cleaned, maxLen);
+}
+
 export function errorText(e: unknown): string {
 	return e instanceof Error ? e.message : String(e);
 }

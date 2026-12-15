@@ -11,6 +11,7 @@ import { readErrorMessage } from "./src/http.ts";
 import { parseKimiUsagePayload } from "./src/kimi.ts";
 import { checkOpenCodeGoUsage } from "./src/opencode-go.ts";
 import { checkSubscriptionUsageApi } from "./src/subscription-probe.ts";
+import { parseZaiUsagePayload } from "./src/zai.ts";
 import type { UsageContext } from "./src/types.ts";
 
 const realFetch = globalThis.fetch;
@@ -20,6 +21,11 @@ const kimiConfig = {
 	usageApi: { url: "https://api.kimi.com/coding/v1/usages", parse: parseKimiUsagePayload },
 };
 const kimiAuth = { apiKey: "test-key", baseUrl: "https://api.kimi.com/coding" };
+const zaiConfig = {
+	provider: "zai", label: "Z.AI", shortLabel: "Z.AI",
+	usageApi: { url: "https://api.z.ai/api/monitor/usage/quota/limit", parse: parseZaiUsagePayload, authHeader: "raw" as const },
+};
+const zaiAuth = { apiKey: "test-key", baseUrl: "https://api.z.ai/api/coding/paas/v4" };
 
 interface Endpoint {
 	name: string;
@@ -38,6 +44,10 @@ const jsonEndpoints: Endpoint[] = [
 	{
 		name: "Kimi", body: JSON.stringify({ usage: { limit: "100", used: "12" } }),
 		check: (signal) => checkSubscriptionUsageApi(kimiConfig, kimiAuth, signal),
+	},
+	{
+		name: "Z.AI", body: JSON.stringify({ data: { limits: [{ type: "TOKENS_LIMIT", percentage: 12 }] } }),
+		check: (signal) => checkSubscriptionUsageApi(zaiConfig, zaiAuth, signal),
 	},
 ];
 const endpoints: Endpoint[] = [...jsonEndpoints, {

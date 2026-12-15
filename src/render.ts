@@ -3,7 +3,11 @@ import type {
 	AnthropicUsage,
 	CodexUsage,
 	CopilotUsage,
+	DeepSeekUsage,
 	GoModelStatus,
+	MinimaxAccountUsage,
+	MinimaxUsage,
+	MoonshotUsage,
 	OpenCodeGoUsage,
 	OpenRouterUsage,
 	SubscriptionUsage,
@@ -17,8 +21,8 @@ import {
 	formatResetTime,
 	progressBar,
 	quotaWindowIsExpired,
+	sanitizeDisplayText,
 	statusIcon,
-	truncate,
 	usageColor,
 } from "./format.ts";
 
@@ -130,14 +134,14 @@ function detailLines(usage: ProbeDetails, modelNoun: string, hasWindowData: bool
 	if (limited && retryDuration && !hasWindowData) {
 		lines.push(`  ${fmt("warning", `retry: ${retryDuration}`)}`);
 	}
-	if (usage.workingModel) lines.push(`  ${fmt("dim", `working: ${usage.workingModel}`)}`);
+	if (usage.workingModel) lines.push(`  ${fmt("dim", `working: ${sanitizeDisplayText(usage.workingModel, 80)}`)}`);
 	if (usage.checkedModels && usage.totalModels) {
 		lines.push(`  ${fmt("dim", `checked: ${usage.checkedModels}/${usage.totalModels} ${modelNoun} models`)}`);
 	}
 	if (usage.availableModels) lines.push(`  ${fmt("dim", `available: ${usage.availableModels} account models`)}`);
-	if (usage.rateLimitedModel) lines.push(`  ${fmt("warning", `limited: ${usage.rateLimitedModel}`)}`);
+	if (usage.rateLimitedModel) lines.push(`  ${fmt("warning", `limited: ${sanitizeDisplayText(usage.rateLimitedModel, 80)}`)}`);
 	const error = usage.errorMessage || usage.error;
-	if (error) lines.push(`  ${fmt("dim", truncate(error, 80))}`);
+	if (error) lines.push(`  ${fmt("dim", sanitizeDisplayText(error, 80))}`);
 	return lines;
 }
 
@@ -155,12 +159,12 @@ export function codexWindowLabel(windowMinutes: number, fallback: "5hr" | "week"
 
 export function renderCodexWindows(codex: CodexUsage, fmt: Fmt, useColor: boolean): string[] {
 	if (codex.error && !codex.rateLimited) {
-		return sectionLines(fmt, "✗ Codex", "error", `— ${truncate(codex.error, 120)}`);
+		return sectionLines(fmt, "✗ Codex", "error", `— ${sanitizeDisplayText(codex.error, 120)}`);
 	}
 
-	const planLabel = codex.planType !== "unknown" ? ` (${codex.planType})` : "";
+	const planLabel = codex.planType !== "unknown" ? ` (${sanitizeDisplayText(codex.planType, 24)})` : "";
 	const limitLabel = codex.activeLimit !== "unknown" && codex.activeLimit !== "normal"
-		? ` [${codex.activeLimit}]`
+		? ` [${sanitizeDisplayText(codex.activeLimit, 24)}]`
 		: "";
 	const rateLimitLabel = codex.rateLimited ? " [rate_limited]" : "";
 	const primaryLabel = codexWindowLabel(codex.primaryWindowMinutes, "5hr");
@@ -182,7 +186,7 @@ export function renderCodexWindows(codex: CodexUsage, fmt: Fmt, useColor: boolea
 		lines.push(`  ${fmt("warning", `retry: ${retryDuration}`)}`);
 	}
 	if (codex.creditsHasCredits && codex.creditsBalance) {
-		lines.push(`  ${fmt("dim", `credits: ${codex.creditsBalance}`)}`);
+		lines.push(`  ${fmt("dim", `credits: ${sanitizeDisplayText(codex.creditsBalance, 32)}`)}`);
 	}
 	if (codex.primaryOverSecondaryLimitPercent > 0) {
 		lines.push(`  ${fmt("warning", `⚠ ${primaryLabel} exceeds ${secondaryLabel} allocation: ${codex.primaryOverSecondaryLimitPercent}%`)}`);
@@ -243,13 +247,14 @@ export function renderSubscriptionWindows(subscription: SubscriptionUsage, fmt: 
 		{ label: "week", ...subscription.weekly },
 		{ label: "month", ...subscription.monthly },
 	];
+	const plan = subscription.plan ? sanitizeDisplayText(subscription.plan, 32) : "";
 
 	return [
 		...sectionLines(
 			fmt,
 			`${statusIcon(subscription.status)} ${subscription.label}`,
 			STATUS_COLOR[subscription.status],
-			`— ${GO_STATUS_TEXT[subscription.status]}`,
+			`— ${GO_STATUS_TEXT[subscription.status]}${plan ? ` · ${plan}` : ""}`,
 		),
 		...windowLines(windows, 7, fmt, useColor, " used"),
 		...detailLines(subscription, subscription.shortLabel, windows.some((window) => window.usedPercent !== undefined), fmt),
@@ -260,7 +265,7 @@ export function renderSubscriptionWindows(subscription: SubscriptionUsage, fmt: 
 
 export function renderGoWindows(go: OpenCodeGoUsage, fmt: Fmt, useColor: boolean): string[] {
 	const lines = renderSubscriptionWindows(go, fmt, useColor);
-	if (go.quotaError) lines.push(`  ${fmt("dim", `quota: ${truncate(go.quotaError, 80)}`)}`);
+	if (go.quotaError) lines.push(`  ${fmt("dim", `quota: ${sanitizeDisplayText(go.quotaError, 80)}`)}`);
 	return lines;
 }
 
@@ -296,7 +301,7 @@ export function renderOpenRouter(usage: OpenRouterUsage, fmt: Fmt): string[] {
 		lines.push(`  key: ${fmt(expired || percent === undefined ? "dim" : usageColor(percent), bar + budgetText(budget))}${fmt("dim", reset)}`);
 	}
 	if (usage.creditRemaining !== undefined) lines.push(`  ${fmt(usage.creditRemaining <= 0 ? "error" : "dim", `credit: ${formatMoney(usage.creditRemaining)} left`)}`);
-	if (usage.error) lines.push(`  ${fmt("warning", truncate(usage.error, 120))}`);
+	if (usage.error) lines.push(`  ${fmt("warning", sanitizeDisplayText(usage.error, 120))}`);
 	return lines;
 }
 
@@ -314,6 +319,108 @@ export function openRouterFooter(usage: OpenRouterUsage, fmt: Fmt): string {
 	if (usage.creditRemaining !== undefined) parts.push(fmt(usage.creditRemaining <= 0 ? "error" : "dim", `${formatMoney(usage.creditRemaining)} left`));
 	if (usage.error) parts.push(fmt("warning", "error"));
 	return parts.join(fmt("dim", ","));
+}
+
+// ───────── DeepSeek Accounting ─────────
+
+function currencySymbol(currency: string): string {
+	const code = typeof currency === "string" ? currency.trim().toUpperCase() : "";
+	if (!/^[A-Z]{3}$/.test(code)) return "¥";
+	return code === "USD" ? "$" : code === "CNY" ? "¥" : `${code} `;
+}
+
+function moneyAmount(amount: number, currency: string): string {
+	const symbol = currencySymbol(currency);
+	const formatted = Math.abs(amount).toFixed(2);
+	return amount < 0 ? `-${symbol}${formatted}` : `${symbol}${formatted}`;
+}
+
+export function renderDeepSeek(usage: DeepSeekUsage, fmt: Fmt): string[] {
+	const unavailable = usage.available === false;
+	const lines = sectionLines(fmt, "DeepSeek", unavailable ? "warning" : "accent", unavailable ? "— balance too low" : "");
+	if (usage.amount !== undefined) {
+		const currency = usage.currency ?? "CNY";
+		// A zero grant means topped-up equals total, so the breakdown adds no information.
+		const showGrant = usage.granted !== undefined && usage.granted > 0;
+		const detail = showGrant ? [
+			`grant ${moneyAmount(usage.granted!, currency)}`,
+			usage.toppedUp !== undefined ? `top-up ${moneyAmount(usage.toppedUp, currency)}` : undefined,
+		].filter((part): part is string => part !== undefined) : [];
+		lines.push(`  ${fmt("dim", "balance: ")}${fmt(unavailable ? "warning" : "accent", moneyAmount(usage.amount, currency))}${detail.length ? fmt("dim", ` · ${detail.join(" · ")}`) : ""}`);
+	}
+	if (usage.error) lines.push(`  ${fmt("warning", sanitizeDisplayText(usage.error, 120))}`);
+	return lines;
+}
+
+/** Alias matching the renderer naming used for balance-style sections. */
+export const renderDeepSeekBalance = renderDeepSeek;
+
+export function deepSeekFooter(usage: DeepSeekUsage, fmt: Fmt): string {
+	if (usage.amount !== undefined) {
+		const amount = moneyAmount(usage.amount, usage.currency ?? "CNY");
+		return fmt(usage.available === false ? "warning" : "dim", amount);
+	}
+	return usage.error ? fmt("warning", "error") : "";
+}
+
+export const deepseekFooter = deepSeekFooter;
+
+// ───────── Moonshot Accounting ─────────
+
+export function renderMoonshot(usage: MoonshotUsage, fmt: Fmt): string[] {
+	const unavailable = usage.available === false;
+	const lines = sectionLines(fmt, usage.label, unavailable ? "warning" : "accent", unavailable ? "— balance too low" : "");
+	if (usage.availableBalance !== undefined) {
+		const currency = usage.currency;
+		// Voucher-only or overdrawn cash accounts benefit from the breakdown;
+		// otherwise cash equals available and the detail is redundant.
+		const showBreakdown = (usage.voucherBalance ?? 0) > 0 || (usage.cashBalance ?? 0) < 0;
+		const detail = showBreakdown ? [
+			usage.voucherBalance !== undefined ? `voucher ${moneyAmount(usage.voucherBalance, currency)}` : undefined,
+			usage.cashBalance !== undefined ? `cash ${moneyAmount(usage.cashBalance, currency)}` : undefined,
+		].filter((part): part is string => part !== undefined) : [];
+		lines.push(`  ${fmt("dim", "balance: ")}${fmt(unavailable ? "warning" : "accent", moneyAmount(usage.availableBalance, currency))}${detail.length ? fmt("dim", ` · ${detail.join(" · ")}`) : ""}`);
+	}
+	if (usage.error) lines.push(`  ${fmt("warning", sanitizeDisplayText(usage.error, 120))}`);
+	return lines;
+}
+
+export function moonshotFooter(usage: MoonshotUsage, fmt: Fmt): string {
+	if (usage.availableBalance !== undefined) {
+		return fmt(usage.available === false ? "warning" : "dim", moneyAmount(usage.availableBalance, usage.currency));
+	}
+	return usage.error ? fmt("warning", "error") : "";
+}
+
+// ───────── MiniMax Quota and Accounting ─────────
+
+export function renderMinimax(usage: MinimaxUsage, fmt: Fmt, useColor: boolean): string[] {
+	if (usage.kind === "token-plan") return renderSubscriptionWindows(usage, fmt, useColor);
+	const unavailable = usage.available === false;
+	const lines = sectionLines(fmt, usage.label, unavailable ? "warning" : "accent", unavailable ? "— balance too low" : "");
+	if (usage.availableBalance !== undefined) {
+		const currency = usage.currency;
+		const hasBreakdown = (usage.voucherBalance ?? 0) > 0
+			|| (usage.creditBalance ?? 0) > 0
+			|| (usage.owedAmount ?? 0) > 0
+			|| (usage.cashBalance ?? 0) < 0;
+		const detail = hasBreakdown ? [
+			usage.cashBalance !== undefined ? `cash ${moneyAmount(usage.cashBalance, currency)}` : undefined,
+			usage.voucherBalance !== undefined && usage.voucherBalance > 0 ? `voucher ${moneyAmount(usage.voucherBalance, currency)}` : undefined,
+			usage.creditBalance !== undefined && usage.creditBalance > 0 ? `credit ${moneyAmount(usage.creditBalance, currency)}` : undefined,
+			usage.owedAmount !== undefined && usage.owedAmount > 0 ? `owed ${moneyAmount(usage.owedAmount, currency)}` : undefined,
+		].filter((part): part is string => part !== undefined) : [];
+		lines.push(`  ${fmt("dim", "balance: ")}${fmt(unavailable ? "warning" : "accent", moneyAmount(usage.availableBalance, currency))}${detail.length ? fmt("dim", ` · ${detail.join(" · ")}`) : ""}`);
+	}
+	if (usage.error) lines.push(`  ${fmt("warning", sanitizeDisplayText(usage.error, 120))}`);
+	return lines;
+}
+
+export function minimaxFooter(usage: MinimaxAccountUsage, fmt: Fmt): string {
+	if (usage.availableBalance !== undefined) {
+		return fmt(usage.available === false ? "warning" : "dim", moneyAmount(usage.availableBalance, usage.currency));
+	}
+	return usage.error ? fmt("warning", "error") : "";
 }
 
 // ───────── Report Builder ─────────
@@ -336,6 +443,12 @@ function buildUsageReportLines(snapshot: UsageSnapshot, opts: UsageReportOptions
 	if (snapshot.copilot) lines.push(...renderCopilotWindows(snapshot.copilot, fmt, useColor));
 	if (snapshot.go) lines.push(...renderGoWindows(snapshot.go, fmt, useColor));
 	if (snapshot.openrouter) lines.push(...renderOpenRouter(snapshot.openrouter, fmt));
+	if (snapshot.deepseek) lines.push(...renderDeepSeek(snapshot.deepseek, fmt));
+	for (const usage of snapshot.moonshots ?? []) lines.push(...renderMoonshot(usage, fmt));
+	for (const usage of snapshot.minimax ?? []) {
+		if (usage.kind === "token-plan" && !usageHasData(usage)) continue;
+		lines.push(...renderMinimax(usage, fmt, useColor));
+	}
 	for (const subscription of snapshot.subscriptions) {
 		if (usageHasData(subscription)) lines.push(...renderSubscriptionWindows(subscription, fmt, useColor));
 	}
@@ -478,6 +591,31 @@ export function updateFooterStatus(ctx: UsageContext, snapshot: UsageSnapshot): 
 
 	if (snapshot.openrouter) {
 		addPart("OpenRouter", false, openRouterFooter(snapshot.openrouter, (color, text) => theme.fg(color, text)));
+	}
+	if (snapshot.deepseek) {
+		const summary = deepSeekFooter(snapshot.deepseek, (color, text) => theme.fg(color, text));
+		if (summary) addPart("DeepSeek", false, summary);
+	}
+	for (const usage of snapshot.moonshots ?? []) {
+		const summary = moonshotFooter(usage, (color, text) => theme.fg(color, text));
+		if (summary) addPart(usage.shortLabel, false, summary);
+	}
+	for (const usage of snapshot.minimax ?? []) {
+		if (usage.kind === "token-plan") {
+			if (!usageHasData(usage)) continue;
+			addPart(
+				usage.shortLabel,
+				usage.status === "rate_limited" || usage.status === "credits_error",
+				footerSummary(theme, [
+					{ ...usage.rolling, suffix: "r" },
+					{ ...usage.weekly, suffix: "w" },
+					{ ...usage.monthly, suffix: "m" },
+				], usage.status, usage.retryAfterSeconds, usage.retryResetAt),
+			);
+			continue;
+		}
+		const summary = minimaxFooter(usage, (color, text) => theme.fg(color, text));
+		if (summary) addPart(usage.shortLabel, false, summary);
 	}
 
 	if (parts.length > 0) {

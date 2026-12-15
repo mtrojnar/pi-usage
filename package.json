@@ -1,7 +1,7 @@
 {
   "name": "@mtrojnar/pi-usage",
   "version": "0.2.1",
-  "description": "Usage, rate-limit, and spending monitor for pi coding agent: Codex, Claude, Copilot, OpenCode, and OpenRouter daily spend, key budgets, and account credits.",
+  "description": "Usage, rate-limit, and spending monitor for pi coding agent: Codex, Claude, Copilot, OpenCode, DeepSeek, Moonshot and MiniMax balance, and OpenRouter daily spend, key budgets, and account credits.",
   "license": "MIT",
   "author": "timm-u and Michał Trojnara",
   "authors": [
@@ -44,9 +44,13 @@
     "opencode-go",
     "opencode-zen",
     "openrouter",
+    "deepseek",
     "spending",
     "credits",
     "kimi",
+    "moonshot",
+    "minimax",
+    "qwen",
     "zai",
     "xiaomi",
     "monitoring"
@@ -69,7 +73,7 @@
   },
   "scripts": {
     "check": "tsc --noEmit",
-    "test": "tsx --test index.test.ts refresh.test.ts endpoint.test.ts openrouter.test.ts auth.test.ts runtime-auth.test.ts",
+    "test": "tsx --test index.test.ts refresh.test.ts endpoint.test.ts openrouter.test.ts deepseek.test.ts moonshot.test.ts minimax.test.ts zai.test.ts auth.test.ts runtime-auth.test.ts",
     "prepublishOnly": "npm run check && npm test",
     "pack:dry-run": "npm pack --dry-run"
   },
